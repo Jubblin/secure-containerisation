@@ -13,5 +13,6 @@
     "renovate",
     "containers"
   ],
-  "automergeStrategy": "merge-commit"
+  "automergeStrategy": "merge-commit",
+  "automerge": true
 }
