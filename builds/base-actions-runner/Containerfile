@@ -5,8 +5,8 @@ FROM ghcr.io/actions/actions-runner:2.339.0
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # root only for the package installs; dropped back to runner below.
-# hadolint ignore=DL3002
-USER root
+
+USER 0
 # gh is unpinned on purpose: always current.
 # hadolint ignore=DL3008
 RUN (type -p wget >/dev/null || (apt-get update && apt-get install -y --no-install-recommends wget)) \
@@ -20,8 +20,8 @@ RUN (type -p wget >/dev/null || (apt-get update && apt-get install -y --no-insta
 	&& apt-get install -y --no-install-recommends gh \
 	&& rm -rf /var/lib/apt/lists/*
 
-# runner is the base image's own non-root user.
-USER runner
+# 1001 is the base image's own non-root "runner" user (numeric so hosts can resolve it).
+USER 1001
 
 # Interactive CLI image, no long-running service to probe.
 HEALTHCHECK NONE
