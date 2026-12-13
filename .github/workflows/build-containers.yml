@@ -28,7 +28,8 @@ jobs:
   # Blocking: any unsuppressed finding fails the run (and so skips build/push).
   # Findings also go to Security -> Code scanning. Suppress with an inline
   # `# hadolint ignore=` or a .trivyignore entry, with a reason.
-  scan:
+  scan-image:
+    name: scan (${{ matrix.dir }})
     runs-on: ubuntu-latest
     needs: discover
     permissions:
@@ -79,6 +80,21 @@ jobs:
         with:
           sarif_file: trivy-${{ matrix.dir }}.sarif
           category: trivy-${{ matrix.dir }}
+
+  # Single stable check name for the ruleset's required `scan` check; the
+  # per-image matrix jobs above have dynamic names.
+  scan:
+    runs-on: ubuntu-latest
+    needs: scan-image
+    if: always()
+    permissions: {}
+    steps:
+      - name: All image scans passed
+        env:
+          RESULT: ${{ needs.scan-image.result }}
+        run: |
+          echo "scan-image result: $RESULT"
+          [ "$RESULT" = "success" ]
 
   build:
     runs-on: ubuntu-latest
