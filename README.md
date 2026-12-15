@@ -38,7 +38,7 @@ Then run `termic` with the same flags.
 
 ## What this repo is
 
-Each image installs one or more AI coding agents on a base image pinned by `sha256` digest, so the same build input always gives the same base. CI builds every image for amd64 and arm64 and publishes it to GHCR. Renovate keeps the pinned digests up to date.
+Each image adds tools (mostly AI coding agents) on a base image pinned by `sha256` digest, so the same build input always gives the same base. CI builds every image for amd64 and arm64 and publishes it to GHCR. Renovate keeps the pinned digests up to date.
 
 ## Layout
 
@@ -61,6 +61,7 @@ Each image installs one or more AI coding agents on a base image pinned by `sha2
 | --- | --- | --- |
 | `hermes-agent` | `nousresearch/hermes-agent` | Nous Research hermes-agent, plus Bitwarden CLI (`@bitwarden/cli`) and Claude Code. Runs as user `hermes`. |
 | `termic` | `node` (current LTS, Debian) | Sandbox with `git`, `ripgrep`, `gh`, `glab`, and the agents Claude Code, Codex, Copilot, opencode, grok, antigravity, pi and muse. Working directory `/workspace`. No `USER` is set, so plain `docker run` runs as root; termic runs it as your uid (`--user "$(id -u):$(id -g)"`), and `/root` (`HOME`, where agents keep config) is world-writable for that. |
+| `actions-runner` | `ghcr.io/actions/actions-runner` | The official GitHub Actions runner plus `gh` (`jq` is already in the base). Runs as user `runner`. The runner is not configured or registered; do that yourself. |
 
 In `termic` the agents are not version-pinned; each build installs the latest release. `glab` and muse are optional: if their install fails, the build still succeeds without them.
 
