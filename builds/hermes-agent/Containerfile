@@ -18,10 +18,12 @@ RUN npm install -g @bitwarden/cli
 # hermes is the base image's own non-root user; its uid isn't known here.
 # hadolint ignore=DL3066
 USER hermes
-RUN curl -fsSL https://claude.ai/install.sh | bash \
+RUN echo "export PATH=\"\$HOME/.local/bin:\$PATH\"" >> ~/.bashrc \
+    && export PATH="$HOME/.local/bin:$PATH" \ 
+    && curl -fsSL https://claude.ai/install.sh | bash \
     && curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/master/install.sh | sh \
-    &&  rtk init --global --agent claude \
-    &&  rtk init --agent hermes
+    &&  ~/.local/bin/rtk init --global --agent claude \
+    &&  ~/.local/bin/rtk init --agent hermes
 
 # Interactive CLI image, no long-running service to probe.
 HEALTHCHECK NONE
