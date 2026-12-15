@@ -25,14 +25,14 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.sha }}
         run: |
-          all() { for d in builds/*/; do [ -f "${d}Containerfile" ] && basename "$d"; done; }
+          all() { for d in builds/*/; do [ -f "${d}Containerfile" ] && basename "$d"; done || true; }
           # Build everything on manual runs, first pushes, unreachable base commits.
           if [ "$EVENT" = pull_request ]; then range="$BASE...$HEAD"; else range="$BEFORE..$HEAD"; fi
           if [ "$EVENT" = workflow_dispatch ] || ! changed=$(git diff --name-only "$range" 2>/dev/null) \
              || grep -qx '.github/workflows/build-containers.yml' <<<"$changed"; then
             dirs=$(all)
           else
-            dirs=$(all | while read -r n; do grep -q "^builds/$n/" <<<"$changed" && echo "$n"; done)
+            dirs=$(all | while read -r n; do grep -q "^builds/$n/" <<<"$changed" && echo "$n"; done || true)
           fi
           json=$(jq -R -s -c 'split("\n") | map(select(length > 0)) | map({dir: .})' <<<"$dirs")
           echo "matrix={\"include\":$json}" >> "$GITHUB_OUTPUT"
