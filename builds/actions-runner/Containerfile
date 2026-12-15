@@ -1,0 +1,23 @@
+# Official GitHub Actions runner plus gh. Tag for Renovate, index digest for amd64+arm64.
+FROM ghcr.io/actions/actions-runner:2.339.0@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
+
+# Piped gpg-key download below must fail the build when the download fails.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+# The base runs as non-root `runner`; root only for the apt install, dropped below.
+# hadolint ignore=DL3066
+USER root
+# gh is pinned to an exact apt version; Renovate does not track it, bump by hand.
+RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
+    && apt-get update && apt-get install -y --no-install-recommends gh=2.107.0 \
+    && rm -rf /var/lib/apt/lists/*
+
+# hadolint ignore=DL3066
+USER runner
+# jq comes from the base image; this fails the build if upstream drops it.
+RUN test "$(id -u)" != 0 && gh --version && jq --version
+
+# The runner is not configured or registered here, and there is no service to probe.
+HEALTHCHECK NONE

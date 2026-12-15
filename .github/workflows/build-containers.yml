@@ -11,19 +11,32 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
+      any: ${{ steps.matrix.outputs.any }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - id: matrix
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.sha }}
         run: |
-          dirs=$(
-            for d in builds/*/; do
-              [ -f "${d}Containerfile" ] && basename "$d"
-            done | jq -R -s -c 'split("\n") | map(select(length > 0)) | map({dir: .})'
-          )
-          echo "matrix={\"include\":$dirs}" >> "$GITHUB_OUTPUT"
+          all() { for d in builds/*/; do [ -f "${d}Containerfile" ] && basename "$d"; done; }
+          # Build everything on manual runs, first pushes, unreachable base commits.
+          if [ "$EVENT" = pull_request ]; then range="$BASE...$HEAD"; else range="$BEFORE..$HEAD"; fi
+          if [ "$EVENT" = workflow_dispatch ] || ! changed=$(git diff --name-only "$range" 2>/dev/null) \
+             || grep -qx '.github/workflows/build-containers.yml' <<<"$changed"; then
+            dirs=$(all)
+          else
+            dirs=$(all | while read -r n; do grep -q "^builds/$n/" <<<"$changed" && echo "$n"; done)
+          fi
+          json=$(jq -R -s -c 'split("\n") | map(select(length > 0)) | map({dir: .})' <<<"$dirs")
+          echo "matrix={\"include\":$json}" >> "$GITHUB_OUTPUT"
+          echo "any=$([ "$json" != '[]' ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
   # Blocking: any unsuppressed finding fails the run (and so skips build/push).
   # Findings also go to Security -> Code scanning. Suppress with an inline
@@ -32,6 +45,7 @@ jobs:
     name: scan (${{ matrix.dir }})
     runs-on: ubuntu-latest
     needs: discover
+    if: needs.discover.outputs.any == 'true'
     permissions:
       contents: read
       security-events: write
@@ -94,11 +108,13 @@ jobs:
           RESULT: ${{ needs.scan-image.result }}
         run: |
           echo "scan-image result: $RESULT"
-          [ "$RESULT" = "success" ]
+          # skipped: nothing changed, so no image was scanned.
+          [ "$RESULT" = "success" ] || [ "$RESULT" = "skipped" ]
 
   build:
     runs-on: ubuntu-latest
     needs: [discover, scan]
+    if: needs.discover.outputs.any == 'true'
     permissions:
       contents: read
       packages: write
