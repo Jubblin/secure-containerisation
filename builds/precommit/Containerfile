@@ -9,14 +9,15 @@ FROM python:3.15-slim@sha256:41ffdbb4535cfbbf0217721cee1e491b961b3e72f2bd53b5504
 LABEL maintainer="Jubblin"
 LABEL description="Pre-commit container with all linting tools"
 
-# Install system dependencies
+# Install system dependencies (git and ca-certificates are unpinned on purpose: always current Debian packages).
+# hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 # Install pre-commit
-RUN pip install --no-cache-dir pre-commit
+RUN pip install --no-cache-dir pre-commit==4.7.0
 
 # Copy yamlfmt from official image
 COPY --from=yamlfmt /bin/yamlfmt /usr/local/bin/yamlfmt
@@ -41,3 +42,6 @@ ENTRYPOINT ["pre-commit"]
 
 # Default command
 CMD ["run", "--all-files"]
+
+# One-shot CLI image, no long-running service to probe.
+HEALTHCHECK NONE
