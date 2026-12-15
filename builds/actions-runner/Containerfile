@@ -7,12 +7,11 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # The base runs as non-root `runner`; root only for the apt install, dropped below.
 # hadolint ignore=DL3066
 USER root
-# gh is unpinned on purpose: always the latest from cli.github.com (same as termic).
-# hadolint ignore=DL3008
+# gh is pinned to an exact apt version; Renovate does not track it, bump by hand.
 RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
     && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
-    && apt-get update && apt-get install -y --no-install-recommends gh \
+    && apt-get update && apt-get install -y --no-install-recommends gh=2.107.0 \
     && rm -rf /var/lib/apt/lists/*
 
 # hadolint ignore=DL3066
