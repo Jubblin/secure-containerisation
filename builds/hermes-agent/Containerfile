@@ -18,6 +18,8 @@ RUN npm install -g @bitwarden/cli
 # hermes is the base image's own non-root user; its uid isn't known here.
 # hadolint ignore=DL3066
 USER hermes
+# claude and rtk install to ~/.local/bin (/opt/data for hermes); rtk init needs it on PATH.
+ENV PATH="/opt/data/.local/bin:${PATH}"
 RUN curl -fsSL https://claude.ai/install.sh | bash \
     && curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/master/install.sh | sh \
     &&  rtk init --global --agent claude \
