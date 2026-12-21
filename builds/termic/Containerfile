@@ -4,7 +4,7 @@
 # them without re-running the base and apt layers.
 
 # ── Base: current Node LTS (>=22, satisfies Copilot) + Debian ──────────
-FROM node@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff
+FROM node@sha256:92161bd46fb90ae229ff170d73c37f231bb152f52d2264b72b8ac5d00c760f21
 
 # A piped RUN (curl | bash) fails when the download fails, not just the last
 # command. The curl-piped installs below catch that with `|| echo` (non-fatal).
