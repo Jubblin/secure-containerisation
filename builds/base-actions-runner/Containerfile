@@ -1,3 +1,6 @@
+# Node for the runner tool cache: actions/setup-node finds it there and skips the download.
+FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS node
+
 # Pin to a release tag + index digest. Bump from Docker Hub tags when upgrading.
 FROM ghcr.io/actions/actions-runner:2.339.0@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
 
@@ -19,6 +22,22 @@ RUN (type -p wget >/dev/null || (apt-get update && apt-get install -y --no-insta
 	&& apt-get update \
 	&& apt-get install -y --no-install-recommends gh \
 	&& rm -rf /var/lib/apt/lists/*
+
+ENV RUNNER_TOOL_CACHE=/opt/hostedtoolcache \
+	AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache \
+	PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+
+COPY --from=node /usr/local/ /opt/node/
+
+# Keep in step with @playwright/test in talk2me; on a mismatch jobs just download the browser again.
+ARG PLAYWRIGHT_VERSION=1.66.0
+RUN arch=$(dpkg --print-architecture | sed 's/amd64/x64/') \
+	&& version=$(/opt/node/bin/node -p 'process.versions.node') \
+	&& dir="$RUNNER_TOOL_CACHE/node/$version" \
+	&& mkdir -p "$dir" && mv /opt/node "$dir/$arch" && touch "$dir/$arch.complete" \
+	&& PATH="$dir/$arch/bin:$PATH" npx --yes "playwright@$PLAYWRIGHT_VERSION" install --with-deps chromium \
+	&& chown -R 1001 "$RUNNER_TOOL_CACHE" "$PLAYWRIGHT_BROWSERS_PATH" \
+	&& rm -rf /var/lib/apt/lists/* /root/.npm
 
 # 1001 is the base image's own non-root "runner" user (numeric so hosts can resolve it).
 USER 1001
