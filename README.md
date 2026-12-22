@@ -45,23 +45,17 @@ Each image adds tools (mostly AI coding agents) on a base image pinned by `sha25
 | Path | Purpose |
 | --- | --- |
 | `builds/<name>/Containerfile` | An image that CI builds and publishes automatically. |
-| `samples/Containerfile` | A reference hardened pattern. CI does not build it. |
 | `.github/workflows/build-containers.yml` | The build and publish workflow. |
 | `renovate.json` | Renovate dependency-update config. |
-
-`samples/Containerfile` shows the hardening pattern to copy:
-
-- runs as a non-root user (`hermes`, uid 10001);
-- pins every apt package to an exact version;
-- downloads the installer script and checks its `sha256` before running it.
 
 ## Images
 
 | Image | Base | Contents |
 | --- | --- | --- |
-| `hermes-agent` | `nousresearch/hermes-agent` | Nous Research hermes-agent, plus Bitwarden CLI (`@bitwarden/cli`) and Claude Code. Runs as user `hermes`. |
+| `hermes-agent` | `nousresearch/hermes-agent` | Nous Research hermes-agent, plus `unzip`, Bitwarden CLI (`@bitwarden/cli`), Claude Code and `rtk`. Runs as user `hermes`. |
 | `termic` | `node` (current LTS, Debian) | Sandbox with `git`, `ripgrep`, `gh`, `glab`, and the agents Claude Code, Codex, Copilot, opencode, grok, antigravity, pi and muse. Working directory `/workspace`. No `USER` is set, so plain `docker run` runs as root; termic runs it as your uid (`--user "$(id -u):$(id -g)"`), and `/root` (`HOME`, where agents keep config) is world-writable for that. |
-| `actions-runner` | `ghcr.io/actions/actions-runner` | The official GitHub Actions runner plus `gh` (`jq` is already in the base). Runs as user `runner`. The runner is not configured or registered; do that yourself. |
+| `base-actions-runner` | `ghcr.io/actions/actions-runner` | The official GitHub Actions runner plus `gh` (`jq` is already in the base). Runs as user `runner`. The runner is not configured or registered; do that yourself. |
+| `precommit` | `python` (3.15 slim) | `git`, `pre-commit` and `yamlfmt`. Runs `pre-commit run --all-files` in `/src`; mount your repository there. No `USER` is set, so it runs as root. |
 
 In `termic` the agents are not version-pinned; each build installs the latest release. `glab` and muse are optional: if their install fails, the build still succeeds without them.
 
@@ -100,7 +94,7 @@ Some protections cannot be set in a Containerfile. Apply them at `docker run`, o
 
 1. Create `builds/<name>/Containerfile`. CI picks it up with no workflow change.
 2. Pin the base image by digest: `FROM image@sha256:<digest>`.
-3. Follow `samples/Containerfile` where you can: non-root user, pinned packages, verified installers.
+3. Where you can, run as a non-root user, pin package versions and verify downloaded installers.
 
 ## Dependency updates
 
