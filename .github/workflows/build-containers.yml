@@ -111,7 +111,8 @@ jobs:
           # skipped: nothing changed, so no image was scanned.
           [ "$RESULT" = "success" ] || [ "$RESULT" = "skipped" ]
 
-  build:
+  build-image:
+    name: build (${{ matrix.dir }})
     runs-on: ubuntu-latest
     needs: [discover, scan]
     if: needs.discover.outputs.any == 'true'
@@ -150,3 +151,19 @@ jobs:
           tags: |
             ${{ env.IMAGE_NAME }}:${{ github.sha }}
             ${{ github.ref == 'refs/heads/main' && format('{0}:latest', env.IMAGE_NAME) || '' }}
+
+  # Single stable check name for the ruleset's required `build` check.
+  build:
+    runs-on: ubuntu-latest
+    needs: [discover, build-image]
+    if: always()
+    permissions: {}
+    steps:
+      - name: All image builds passed
+        env:
+          RESULT: ${{ needs.build-image.result }}
+          ANY: ${{ needs.discover.outputs.any }}
+        run: |
+          echo "build-image result: $RESULT, images changed: $ANY"
+          # ANY=false: nothing changed, so there was nothing to build.
+          [ "$RESULT" = "success" ] || [ "$ANY" = "false" ]
