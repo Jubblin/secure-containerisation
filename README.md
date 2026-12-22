@@ -38,7 +38,7 @@ Then run `termic` with the same flags.
 
 ## What this repo is
 
-Each image adds tools (mostly AI coding agents) on a base image pinned by `sha256` digest, so the same build input always gives the same base. CI builds every image for amd64 and arm64 and publishes it to GHCR. Renovate keeps the pinned digests up to date.
+Each image adds tools (mostly AI coding agents) on a base image pinned by `sha256` digest, so the same build input always gives the same base. CI builds every image for amd64 and arm64 (`hermes-agent` for amd64 only) and publishes it to GHCR. Renovate keeps the pinned digests up to date.
 
 ## Layout
 
@@ -64,7 +64,7 @@ In `termic` the agents are not version-pinned; each build installs the latest re
 The workflow [`build-containers.yml`](.github/workflows/build-containers.yml):
 
 1. Finds every `builds/*/` directory that contains a `Containerfile`.
-2. Builds each one for `linux/amd64` and `linux/arm64`.
+2. Builds each one for `linux/amd64` and `linux/arm64`, except `hermes-agent`, which is `linux/amd64` only.
 3. On push and manual runs, pushes `ghcr.io/jubblin/secure-containerisation/<dir>:<git-sha>` for every branch.
 4. On `main` only, also moves `<dir>:latest` to that build. Other branches never touch `latest`.
 5. On pull requests to `main`, builds only and pushes nothing.
