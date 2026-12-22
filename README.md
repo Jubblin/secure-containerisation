@@ -54,7 +54,7 @@ Each image adds tools (mostly AI coding agents) on a base image pinned by `sha25
 | --- | --- | --- |
 | `hermes-agent` | `nousresearch/hermes-agent` | Nous Research hermes-agent, plus `unzip`, Bitwarden CLI (`@bitwarden/cli`), Claude Code and `rtk`. Runs as user `hermes`. |
 | `termic` | `node` (current LTS, Debian) | Sandbox with `git`, `ripgrep`, `gh`, `glab`, and the agents Claude Code, Codex, Copilot, opencode, grok, antigravity, pi and muse. Working directory `/workspace`. No `USER` is set, so plain `docker run` runs as root; termic runs it as your uid (`--user "$(id -u):$(id -g)"`), and `/root` (`HOME`, where agents keep config) is world-writable for that. |
-| `base-actions-runner` | `ghcr.io/actions/actions-runner` | The official GitHub Actions runner plus `gh` (`jq` is already in the base). Runs as user `runner`. The runner is not configured or registered; do that yourself. |
+| `base-actions-runner` | `ghcr.io/actions/actions-runner` | The official GitHub Actions runner plus `gh`, Node.js 22 and Chromium (`jq` is already in the base). Chromium usually needs `--no-sandbox` inside a container. Runs as user `runner`. The runner is not configured or registered; do that yourself. |
 | `precommit` | `python` (3.15 slim) | `git`, `pre-commit` and `yamlfmt`. Runs `pre-commit run --all-files` in `/src`; mount your repository there. No `USER` is set, so it runs as root. |
 
 In `termic` the agents are not version-pinned; each build installs the latest release. `glab` and muse are optional: if their install fails, the build still succeeds without them.
