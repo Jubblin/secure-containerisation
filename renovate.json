@@ -15,6 +15,12 @@
   ],
   "automergeStrategy": "merge-commit",
   "automerge": true,
+  "packageRules": [
+    {
+      "matchPackageNames": ["ghcr.io/jubblin/secure-containerisation/**"],
+      "enabled": false
+    }
+  ],
   "customManagers": [
     {
       "customType": "regex",

@@ -5,12 +5,21 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      image:
+        description: "Image to build: empty = all, a parent = it and its children, a child = it and its parent"
+        type: string
+
+env:
+  # A child image names its parent with this prefix (see README).
+  INTERNAL: ghcr.io/jubblin/secure-containerisation
 
 jobs:
   discover:
     runs-on: ubuntu-latest
     outputs:
-      matrix: ${{ steps.matrix.outputs.matrix }}
+      images: ${{ steps.matrix.outputs.images }}
+      families: ${{ steps.matrix.outputs.families }}
       any: ${{ steps.matrix.outputs.any }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -24,19 +33,64 @@ jobs:
           BEFORE: ${{ github.event.before }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.sha }}
+          IMAGE: ${{ inputs.image }}
         run: |
-          all() { for d in builds/*/; do [ -f "${d}Containerfile" ] && basename "$d"; done || true; }
+          die() { echo "::error::$*"; exit 1; }
+          all=$(for d in builds/*/; do [ -f "${d}Containerfile" ] && basename "$d"; done || true)
+
+          # Parent/child declarations, checked in every Containerfile on every run.
+          declare -A parent
+          for n in $all; do
+            f=builds/$n/Containerfile
+            [[ $n =~ ^[a-z0-9_-]+$ ]] || die "$f: folder name may only use a-z, 0-9, _ and -"
+            code=$(sed -E '/^[[:space:]]*(#|$)/d; s/[[:space:]]+$//' "$f")
+            refs=$(grep -ciF "$INTERNAL/" <<<"$code" || true)
+            [ "$refs" = 0 ] && continue
+            p=$(awk -v pre="ARG BASE=$INTERNAL/" '
+              p != "" { if ($0 == "FROM ${BASE}") print p; p = "" }
+              index($0, pre) == 1 && /:latest$/ { p = substr($0, length(pre) + 1); sub(/:latest$/, "", p) }
+            ' <<<"$code")
+            [ "$refs" = 1 ] && [[ $p =~ ^[a-z0-9_-]+$ ]] \
+              || die "$f: the only allowed reference to $INTERNAL/ is 'ARG BASE=$INTERNAL/<parent>:latest' followed by 'FROM \${BASE}'"
+            parent[$n]=$p
+          done
+          for n in "${!parent[@]}"; do
+            p=${parent[$n]}
+            grep -qx "$p" <<<"$all" || die "builds/$n/Containerfile: parent builds/$p/Containerfile does not exist"
+            [ -z "${parent[$p]:-}" ] || die "builds/$n/Containerfile: parent $p is itself a child (two levels only)"
+          done
+
+          children() { for c in "${!parent[@]}"; do [ "${parent[$c]}" != "$1" ] || echo "$c"; done; }
+          # An image, plus its parent (for a child) or all its children (for a parent).
+          family() { echo "$1"; if [ -n "${parent[$1]:-}" ]; then echo "${parent[$1]}"; else children "$1"; fi; }
+
           # Build everything on manual runs, first pushes, unreachable base commits.
           if [ "$EVENT" = pull_request ]; then range="$BASE...$HEAD"; else range="$BEFORE..$HEAD"; fi
-          if [ "$EVENT" = workflow_dispatch ] || ! changed=$(git diff --name-only "$range" 2>/dev/null) \
+          if [ -n "$IMAGE" ]; then
+            grep -qxF -- "$IMAGE" <<<"$all" || die "unknown image '$IMAGE'; known images: $(echo $all)"
+            selected=$(family "$IMAGE")
+          elif [ "$EVENT" = workflow_dispatch ] || ! changed=$(git diff --name-only "$range" 2>/dev/null) \
              || grep -qx '.github/workflows/build-containers.yml' <<<"$changed"; then
-            dirs=$(all)
+            selected=$all
           else
-            dirs=$(all | while read -r n; do grep -q "^builds/$n/" <<<"$changed" && echo "$n"; done || true)
+            selected=$(for n in $all; do if grep -q "^builds/$n/" <<<"$changed"; then family "$n"; fi; done)
           fi
-          json=$(jq -R -s -c 'split("\n") | map(select(length > 0)) | map({dir: .})' <<<"$dirs")
-          echo "matrix={\"include\":$json}" >> "$GITHUB_OUTPUT"
-          echo "any=$([ "$json" != '[]' ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          selected=$(sort -u <<<"$selected" | sed '/^$/d')
+
+          images=$(jq -R -s -c 'split("\n") | map(select(length > 0)) | {include: map({dir: .})}' <<<"$selected")
+          # One entry per family, named by the parent. Children share its platforms.
+          families=$(for n in $selected; do echo "${parent[$n]:-$n} ${parent[$n]:+$n}"; done | jq -R -s -c '
+            split("\n") | map(select(length > 0) | split(" ")) | group_by(.[0]) | {include: map({
+              dir: .[0][0],
+              children: (map(.[1] | select(. != "")) | join(" ")),
+              # hermes-agent is amd64 only: its emulated arm64 build is too slow.
+              platforms: (if .[0][0] == "hermes-agent" then "linux/amd64" else "linux/amd64,linux/arm64" end)
+            })}')
+          echo "images=$images" >> "$GITHUB_OUTPUT"
+          echo "families=$families" >> "$GITHUB_OUTPUT"
+          echo "any=$([ -n "$selected" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "images: $images"
+          echo "families: $families"
 
   # Blocking: any unsuppressed finding fails the run (and so skips build/push).
   # Findings also go to Security -> Code scanning. Suppress with an inline
@@ -52,7 +106,7 @@ jobs:
       actions: read
     strategy:
       fail-fast: false
-      matrix: ${{ fromJson(needs.discover.outputs.matrix) }}
+      matrix: ${{ fromJson(needs.discover.outputs.images) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -111,25 +165,25 @@ jobs:
           # skipped: nothing changed, so no image was scanned.
           [ "$RESULT" = "success" ] || [ "$RESULT" = "skipped" ]
 
+  # One job per family: the parent, then each child on top of that same build.
   build-image:
     name: build (${{ matrix.dir }})
     runs-on: ubuntu-latest
     needs: [discover, scan]
-    if: needs.discover.outputs.any == 'true'
+    # Runs after a failed scan too: the scan gate below is per image.
+    if: ${{ !cancelled() && needs.discover.result == 'success' && needs.discover.outputs.any == 'true' }}
     permissions:
       contents: read
       packages: write
+      actions: read
     strategy:
       fail-fast: false
-      matrix: ${{ fromJson(needs.discover.outputs.matrix) }}
+      matrix: ${{ fromJson(needs.discover.outputs.families) }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-
-      - name: Compute lowercase image name
-        run: echo "IMAGE_NAME=ghcr.io/$(echo '${{ github.repository }}/${{ matrix.dir }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
 
@@ -142,16 +196,59 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          context: builds/${{ matrix.dir }}
-          file: builds/${{ matrix.dir }}/Containerfile
-          # hermes-agent is amd64 only: its emulated arm64 build is too slow.
-          platforms: ${{ matrix.dir == 'hermes-agent' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: |
-            ${{ env.IMAGE_NAME }}:${{ github.sha }}
-            ${{ github.ref == 'refs/heads/main' && format('{0}:latest', env.IMAGE_NAME) || '' }}
+      - name: Build parent, then children
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARENT: ${{ matrix.dir }}
+          CHILDREN: ${{ matrix.children }}
+          PLATFORMS: ${{ matrix.platforms }}
+          PUSH: ${{ github.event_name != 'pull_request' }}
+        run: |
+          # Jobs that passed in their latest attempt. No record of a pass = not published.
+          passed=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "success") | .name') \
+            || { echo "::error::Cannot read scan results; nothing is published"; exit 1; }
+          scanned() { grep -qxF "scan ($1)" <<<"$passed"; }
+
+          bake="$RUNNER_TEMP/bake.json"
+          jq -n --arg repo "ghcr.io/${GITHUB_REPOSITORY,,}" --arg internal "$INTERNAL" \
+            --arg parent "$PARENT" --arg children "$CHILDREN" --arg platforms "$PLATFORMS" \
+            --arg sha "$GITHUB_SHA" --arg ref "$GITHUB_REF" '
+            def target: {
+              context: "builds/\(.)",
+              dockerfile: "Containerfile",
+              platforms: ($platforms / ","),
+              tags: (["\($repo)/\(.):\($sha)"] + if $ref == "refs/heads/main" then ["\($repo)/\(.):latest"] else [] end),
+              attest: ["type=provenance,mode=max"]
+            };
+            {target: (
+              {($parent): ($parent | target)}
+              # The context name must equal the child FROM string, so it uses the parent built by this run.
+              + ([$children / " " | .[] | select(. != "")
+                  | {(.): (target + {contexts: {"\($internal)/\($parent):latest": "target:\($parent)"}})}] | add // {})
+            )}' > "$bake"
+
+          # The output override applies to the named target only, never to its parent.
+          build() {
+            local push=()
+            [ "$PUSH" != true ] || push=(--set "$1.output=type=registry")
+            docker buildx bake --file "$bake" "${push[@]}" "$1"
+          }
+
+          scanned "$PARENT" || { echo "::error::$PARENT: scan did not pass, so nothing in this family is published"; exit 1; }
+          build "$PARENT" || { echo "::error::$PARENT: build failed, so nothing in this family is published"; exit 1; }
+
+          failed=()
+          for child in $CHILDREN; do
+            if ! scanned "$child"; then
+              echo "::error::$child: scan did not pass, not built"
+              failed+=("$child")
+            elif ! build "$child"; then
+              echo "::error::$child: build failed"
+              failed+=("$child")
+            fi
+          done
+          [ ${#failed[@]} = 0 ] || { echo "::error::Failed children: ${failed[*]}"; exit 1; }
 
   # Single stable check name for the ruleset's required `build` check.
   build:

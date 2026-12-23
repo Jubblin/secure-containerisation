@@ -1,0 +1,17 @@
+# Example child image that proves the parent/child build. Delete once a real child exists.
+# The :latest default is for local builds only; CI swaps in the parent built in the same run.
+ARG BASE=ghcr.io/jubblin/secure-containerisation/base-actions-runner:latest
+# DS-0001: CI builds FROM the parent of the same run, so the tag is never pulled there.
+#trivy:ignore:DS-0001
+FROM ${BASE}
+
+# root only for the package install; dropped back to runner below.
+USER 0
+# hadolint ignore=DL3008
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tree \
+    && rm -rf /var/lib/apt/lists/*
+USER 1001
+
+# Interactive CLI image, no long-running service to probe.
+HEALTHCHECK NONE

@@ -55,6 +55,7 @@ Each image adds tools (mostly AI coding agents) on a base image pinned by `sha25
 | `hermes-agent` | `nousresearch/hermes-agent` | Nous Research hermes-agent, plus `unzip`, Bitwarden CLI (`@bitwarden/cli`), Claude Code and `rtk`. Runs as user `hermes`. |
 | `termic` | `node` (current LTS, Debian) | Sandbox with `git`, `ripgrep`, `gh`, `glab`, and the agents Claude Code, Codex, Copilot, opencode, grok, antigravity, pi and muse. Working directory `/workspace`. No `USER` is set, so plain `docker run` runs as root; termic runs it as your uid (`--user "$(id -u):$(id -g)"`), and `/root` (`HOME`, where agents keep config) is world-writable for that. |
 | `base-actions-runner` | `ghcr.io/actions/actions-runner` | The official GitHub Actions runner plus `gh`, Node.js 22 and Chromium (`jq` is already in the base). Chromium usually needs `--no-sandbox` inside a container. Runs as user `runner`. The runner is not configured or registered; do that yourself. |
+| `runner-example` | `base-actions-runner` | Example child image: adds `tree`. Runs as user `runner`. |
 | `precommit` | `python` (3.15 slim) | `git`, `pre-commit` and `yamlfmt`. Runs `pre-commit run --all-files` in `/src`; mount your repository there. No `USER` is set, so it runs as root. |
 
 In `termic` the agents are not version-pinned; each build installs the latest release. `glab` and muse are optional: if their install fails, the build still succeeds without them.
@@ -63,11 +64,13 @@ In `termic` the agents are not version-pinned; each build installs the latest re
 
 The workflow [`build-containers.yml`](.github/workflows/build-containers.yml):
 
-1. Finds every `builds/*/` directory that contains a `Containerfile`.
-2. Builds each one for `linux/amd64` and `linux/arm64`, except `hermes-agent`, which is `linux/amd64` only.
+1. Finds the changed `builds/*/` directories that contain a `Containerfile` (all of them if the workflow changed), and scans each one. An image that fails its scan is not built or published; a failed parent blocks its children.
+2. Builds each one for `linux/amd64` and `linux/arm64`, except `hermes-agent`, which is `linux/amd64` only. Parents build first, then their [child images](#adding-a-child-image).
 3. On push and manual runs, pushes `ghcr.io/jubblin/secure-containerisation/<dir>:<git-sha>` for every branch.
 4. On `main` only, also moves `<dir>:latest` to that build. Other branches never touch `latest`.
 5. On pull requests to `main`, builds only and pushes nothing.
+
+A manual run takes an optional `image` input: empty builds everything, a parent name builds it and all its children, a child name builds it and its parent.
 
 ## Building locally
 
@@ -95,6 +98,24 @@ Some protections cannot be set in a Containerfile. Apply them at `docker run`, o
 1. Create `builds/<name>/Containerfile`. CI picks it up with no workflow change.
 2. Pin the base image by digest: `FROM image@sha256:<digest>`.
 3. Where you can, run as a non-root user, pin package versions and verify downloaded installers.
+
+## Adding a child image
+
+A child is built on top of another image in this repo, from the parent built in the same run.
+
+1. Create `builds/<child>/Containerfile` with exactly these two lines before your own steps:
+
+   ```dockerfile
+   ARG BASE=ghcr.io/jubblin/secure-containerisation/<parent>:latest
+   FROM ${BASE}
+   ```
+
+2. Do not reference `ghcr.io/jubblin/secure-containerisation/` anywhere else. The parent must exist and must not be a child itself. CI fails otherwise.
+3. The child gets the parent's platforms.
+
+The default lets `docker build` work locally, using the published parent.
+
+Changing a child rebuilds only it and its parent. Changing a parent rebuilds all its children. If one child fails, the parent and the other children are still published.
 
 ## Dependency updates
 
