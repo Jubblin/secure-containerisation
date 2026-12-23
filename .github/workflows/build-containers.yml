@@ -211,7 +211,7 @@ jobs:
           scanned() { grep -qxF "scan ($1)" <<<"$passed"; }
 
           bake="$RUNNER_TEMP/bake.json"
-          jq -n --arg repo "ghcr.io/${GITHUB_REPOSITORY,,}" --arg internal "$INTERNAL" \
+          jq -n --arg repo "ghcr.io/${GITHUB_REPOSITORY,,}" \
             --arg parent "$PARENT" --arg children "$CHILDREN" --arg platforms "$PLATFORMS" \
             --arg sha "$GITHUB_SHA" --arg ref "$GITHUB_REF" '
             def target: {
@@ -223,9 +223,13 @@ jobs:
             };
             {target: (
               {($parent): ($parent | target)}
-              # The context name must equal the child FROM string, so it uses the parent built by this run.
+              # .invalid resolves nowhere: if the context ever stops matching, the build fails
+              # instead of silently pulling the published parent. BuildKit ignores a ":latest" in names.
               + ([$children / " " | .[] | select(. != "")
-                  | {(.): (target + {contexts: {"\($internal)/\($parent):latest": "target:\($parent)"}})}] | add // {})
+                  | {(.): (target + {
+                      args: {BASE: "parent.invalid/\($parent)"},
+                      contexts: {"parent.invalid/\($parent)": "target:\($parent)"}
+                    })}] | add // {})
             )}' > "$bake"
 
           # The output override applies to the named target only, never to its parent.
