@@ -1,8 +1,10 @@
+# Global ARG: it must come before the first FROM. CI points it at the actions-runner-base
+# image of the same commit (docker-bake.hcl).
+ARG BASE_IMAGE=actions-runner-base:local
+
 # Node for the runner tool cache: actions/setup-node finds it there and skips the download.
 FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS node
 
-# CI points this at the actions-runner-base image of the same commit (docker-bake.hcl).
-ARG BASE_IMAGE=actions-runner-base:local
 FROM ${BASE_IMAGE}
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
