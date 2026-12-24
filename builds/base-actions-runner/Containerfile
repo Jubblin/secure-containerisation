@@ -21,7 +21,7 @@ USER 1001
 
 # Fail the build if the finished image lacks what CI jobs rely on.
 RUN node --version | grep '^v22\.' \
-	&& compgen -G "$RUNNER_TOOL_CACHE/node/22.*/*.complete" \
+	&& ls "$RUNNER_TOOL_CACHE"/node/22.*/*.complete \
 	&& chromium --version \
 	&& test -w "$PLAYWRIGHT_BROWSERS_PATH"
 

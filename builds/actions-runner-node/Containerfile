@@ -18,7 +18,7 @@ RUN arch=$(dpkg --print-architecture | sed 's/amd64/x64/') \
 	&& version=$(/opt/node/bin/node -p 'process.versions.node') \
 	&& dir="$RUNNER_TOOL_CACHE/node/$version" \
 	&& mkdir -p "$dir" && mv /opt/node "$dir/$arch" && touch "$dir/$arch.complete" \
-	&& ln -s "$dir/$arch/bin/"{node,npm,npx,corepack} /usr/local/bin/ \
+	&& for b in node npm npx corepack; do ln -s "$dir/$arch/bin/$b" /usr/local/bin/; done \
 	&& chown -R 1001 "$RUNNER_TOOL_CACHE" \
 	&& node --version && npm --version
 
