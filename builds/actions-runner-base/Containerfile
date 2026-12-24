@@ -1,0 +1,27 @@
+# Pin to a release tag + index digest. Bump from Docker Hub tags when upgrading.
+FROM ghcr.io/actions/actions-runner:2.339.0@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359
+
+# Piped installers below must fail the build when the download fails.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+# root only for the package installs; dropped back to runner below.
+
+USER 0
+# gh is unpinned on purpose: always current.
+# hadolint ignore=DL3008
+RUN (type -p wget >/dev/null || (apt-get update && apt-get install -y --no-install-recommends wget)) \
+	&& mkdir -p /etc/apt/keyrings /etc/apt/sources.list.d \
+	&& chmod 755 /etc/apt/keyrings /etc/apt/sources.list.d \
+	&& out=$(mktemp) && wget -nv -O"$out" https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+	&& cat "$out" | tee /etc/apt/keyrings/githubcli-archive-keyring.gpg > /dev/null \
+	&& chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+	&& echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | tee /etc/apt/sources.list.d/github-cli.list > /dev/null \
+	&& apt-get update \
+	&& apt-get install -y --no-install-recommends gh \
+	&& rm -rf /var/lib/apt/lists/*
+
+# 1001 is the base image's own non-root "runner" user (numeric so hosts can resolve it).
+USER 1001
+
+# Interactive CLI image, no long-running service to probe.
+HEALTHCHECK NONE
