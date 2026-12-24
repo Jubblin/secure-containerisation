@@ -15,6 +15,24 @@
   ],
   "automergeStrategy": "merge-commit",
   "automerge": true,
+  "packageRules": [
+    {
+      "description": "Local bake context names, not images to look up",
+      "matchDepNames": ["actions-runner-base", "actions-runner-node"],
+      "enabled": false
+    },
+    {
+      "description": "The runner stays on Node 22",
+      "matchFileNames": ["builds/actions-runner-node/**"],
+      "matchDepNames": ["node"],
+      "allowedVersions": "<23"
+    },
+    {
+      "description": "Must move together with @playwright/test in talk2me",
+      "matchDepNames": ["playwright"],
+      "automerge": false
+    }
+  ],
   "customManagers": [
     {
       "customType": "regex",
