@@ -11,7 +11,7 @@ ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
 USER 0
 # Ubuntu's chromium package is a snap stub, so use Playwright's build (amd64 and arm64).
 # Keep the version equal to @playwright/test in talk2me, or jobs download the browser again.
-RUN npx -y playwright@1.66.0 install --with-deps chromium \
+RUN npx -y playwright@1.66.1 install --with-deps chromium \
 	&& ln -s "$(find /opt/ms-playwright -type f -name chrome -path '*/chromium-*')" /usr/local/bin/chromium \
 	&& chown -R 1001 /opt/ms-playwright \
 	&& rm -rf /var/lib/apt/lists/* /root/.npm
